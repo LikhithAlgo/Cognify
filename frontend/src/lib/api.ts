@@ -3,12 +3,32 @@ import axios from "axios";
 export const API_BASE_URL =
   (import.meta.env["VITE_API_BASE_URL"] as string | undefined) || "/api/v1";
 
+/**
+ * Resolve the API base URL at runtime:
+ * - Browser: relative `/api/v1` (routed via Vercel rewrites or Vite dev proxy)
+ * - Server/SSR: Vercel service binding `process.env.BACKEND_URL` if available
+ */
+export function resolveApiBaseUrl(): string {
+  if (typeof window === "undefined" && typeof process !== "undefined") {
+    const boundUrl = process.env["BACKEND_URL"];
+    if (boundUrl) {
+      return new URL("/api/v1", boundUrl).toString().replace(/\/$/, "");
+    }
+  }
+  return API_BASE_URL;
+}
+
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
   timeout: 60000,
   headers: {
     "Content-Type": "application/json",
   },
+});
+
+apiClient.interceptors.request.use((config) => {
+  config.baseURL = resolveApiBaseUrl();
+  return config;
 });
 
 export function getApiErrorMessage(

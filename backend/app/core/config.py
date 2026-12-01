@@ -1,3 +1,4 @@
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import List
@@ -6,6 +7,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Resolve backend root directory (d:\Project\Cognify\backend)
 BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
+IS_VERCEL = bool(os.environ.get("VERCEL"))
+VERCEL_TMP_DATA = Path("/tmp/cognify")
 
 
 class Settings(BaseSettings):
@@ -14,7 +17,7 @@ class Settings(BaseSettings):
     APP_NAME: str = "Cognify"
     APP_VERSION: str = "1.0.0"
     DATABASE_URL: str = "sqlite:///./data/cognify.db"
-    FRONTEND_ORIGIN: str = "http://localhost:5173"
+    FRONTEND_ORIGIN: str = "http://localhost:5173,http://127.0.0.1:5173"
 
     # Phase 2: Document upload and processing settings
     UPLOAD_DIR: str = "./data/uploads"
@@ -43,28 +46,41 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins(self) -> List[str]:
-        """Parse comma-separated FRONTEND_ORIGIN values into a clean list."""
-        return [
+        """Parse comma-separated FRONTEND_ORIGIN values and Vercel deployment URLs."""
+        origins = [
             origin.strip()
             for origin in self.FRONTEND_ORIGIN.split(",")
             if origin.strip()
         ]
+        for env_key in ("VERCEL_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
+            host = os.environ.get(env_key, "").strip()
+            if host:
+                url = host if host.startswith("http") else f"https://{host}"
+                if url not in origins:
+                    origins.append(url)
+        return origins
 
     @property
     def upload_dir_path(self) -> Path:
-        """Resolve and ensure the upload directory exists."""
-        path = Path(self.UPLOAD_DIR)
-        if not path.is_absolute():
-            path = (BACKEND_DIR / path).resolve()
+        """Resolve and ensure the upload directory exists (uses /tmp on Vercel)."""
+        if IS_VERCEL and self.UPLOAD_DIR.startswith("./"):
+            path = (VERCEL_TMP_DATA / "uploads").resolve()
+        else:
+            path = Path(self.UPLOAD_DIR)
+            if not path.is_absolute():
+                path = (BACKEND_DIR / path).resolve()
         path.mkdir(parents=True, exist_ok=True)
         return path
 
     @property
     def chroma_dir_path(self) -> Path:
-        """Resolve and ensure the ChromaDB persistent directory exists."""
-        path = Path(self.CHROMA_DIR)
-        if not path.is_absolute():
-            path = (BACKEND_DIR / path).resolve()
+        """Resolve and ensure the ChromaDB persistent directory exists (uses /tmp on Vercel)."""
+        if IS_VERCEL and self.CHROMA_DIR.startswith("./"):
+            path = (VERCEL_TMP_DATA / "chroma").resolve()
+        else:
+            path = Path(self.CHROMA_DIR)
+            if not path.is_absolute():
+                path = (BACKEND_DIR / path).resolve()
         path.mkdir(parents=True, exist_ok=True)
         return path
 

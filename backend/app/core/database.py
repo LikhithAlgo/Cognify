@@ -4,18 +4,21 @@ from typing import Generator
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-from app.core.config import BACKEND_DIR, get_settings
+from app.core.config import BACKEND_DIR, IS_VERCEL, VERCEL_TMP_DATA, get_settings
 
 settings = get_settings()
 
 
 def _resolve_sqlite_url(database_url: str) -> str:
-    """Ensure SQLite parent directory exists and resolve relative paths to backend/."""
+    """Ensure SQLite parent directory exists and resolve relative paths (uses /tmp on Vercel)."""
     if database_url.startswith("sqlite:///") and not database_url.endswith(":memory:"):
         raw_path = database_url.replace("sqlite:///", "", 1)
-        db_path = Path(raw_path)
-        if not db_path.is_absolute():
-            db_path = (BACKEND_DIR / db_path).resolve()
+        if IS_VERCEL and raw_path.startswith("./"):
+            db_path = (VERCEL_TMP_DATA / "cognify.db").resolve()
+        else:
+            db_path = Path(raw_path)
+            if not db_path.is_absolute():
+                db_path = (BACKEND_DIR / db_path).resolve()
         db_path.parent.mkdir(parents=True, exist_ok=True)
         return f"sqlite:///{db_path.as_posix()}"
     return database_url
