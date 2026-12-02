@@ -3,9 +3,11 @@ import axios from "axios";
 export const API_BASE_URL =
   (import.meta.env["VITE_API_BASE_URL"] as string | undefined) || "/api/v1";
 
+let discoveredClientBaseUrl: string | null = null;
+
 /**
  * Resolve the API base URL at runtime:
- * - Browser: relative `/api/v1` (routed via Vercel rewrites or Vite dev proxy)
+ * - Browser: discovered fallback or relative `/api/v1` (routed via Vercel rewrites or Vite dev proxy)
  * - Server/SSR: Vercel service binding `process.env.BACKEND_URL` if available
  */
 export function resolveApiBaseUrl(): string {
@@ -15,7 +17,7 @@ export function resolveApiBaseUrl(): string {
       return new URL("/api/v1", boundUrl).toString().replace(/\/$/, "");
     }
   }
-  return API_BASE_URL;
+  return discoveredClientBaseUrl || API_BASE_URL;
 }
 
 export const apiClient = axios.create({
@@ -116,10 +118,30 @@ export interface ApiChatResponse {
 }
 
 export async function checkHealth(): Promise<{ status: string; version: string }> {
-  const res = await apiClient.get<{ status: string; version: string }>("/health", {
-    timeout: 8000,
-  });
-  return res.data;
+  try {
+    const res = await apiClient.get<{ status: string; version: string }>("/health", {
+      timeout: 8000,
+    });
+    return res.data;
+  } catch (primaryErr) {
+    // Fallback for local preview/non-proxied runs on localhost/127.0.0.1
+    if (
+      typeof window !== "undefined" &&
+      ["localhost", "127.0.0.1"].includes(window.location.hostname) &&
+      resolveApiBaseUrl() !== "http://127.0.0.1:8000/api/v1"
+    ) {
+      const fallbackBase = "http://127.0.0.1:8000/api/v1";
+      const res = await axios.get<{ status: string; version: string }>(
+        `${fallbackBase}/health`,
+        { timeout: 5000 },
+      );
+      if (res.data?.status === "ok") {
+        discoveredClientBaseUrl = fallbackBase;
+        return res.data;
+      }
+    }
+    throw primaryErr;
+  }
 }
 
 export async function fetchDocuments(skip = 0, limit = 100) {

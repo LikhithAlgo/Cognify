@@ -142,8 +142,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const refreshBackend = useCallback(async () => {
-    setBackendStatus("checking");
+  const refreshBackend = useCallback(async (silent = false) => {
+    if (!silent) setBackendStatus("checking");
     try {
       const health = await checkHealth();
       if (health.status === "ok") {
@@ -162,15 +162,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [refreshConversations, refreshDocuments]);
 
   useEffect(() => {
-    void refreshBackend();
+    void refreshBackend(false);
   }, [refreshBackend]);
 
-  // Auto-retry connection every 10s if backend is disconnected
+  // Auto-retry connection every 5s if backend is disconnected (silent background probe)
   useEffect(() => {
     if (backendStatus !== "disconnected") return;
     const timer = window.setInterval(() => {
-      void refreshBackend();
-    }, 10000);
+      void refreshBackend(true);
+    }, 5000);
     return () => window.clearInterval(timer);
   }, [backendStatus, refreshBackend]);
 
